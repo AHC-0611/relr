@@ -18,15 +18,26 @@ function adminEnabled() {
   return process.env.NODE_ENV !== "production";
 }
 
+/** Trims spaces and one pair of surrounding quotes, which are easy to paste into a hosting dashboard by accident. */
+function clean(v: string | undefined) {
+  return (v ?? "").trim().replace(/^(["'])(.*)\1$/, "$2");
+}
+
+function stagingCreds() {
+  return { user: clean(process.env.STAGING_BASIC_AUTH_USER), pass: clean(process.env.STAGING_BASIC_AUTH_PASSWORD) };
+}
+
 function basicAuthOk(req: NextRequest) {
-  const user = process.env.STAGING_BASIC_AUTH_USER ?? "";
-  const pass = process.env.STAGING_BASIC_AUTH_PASSWORD ?? "";
+  const { user, pass } = stagingCreds();
   if (!user || !pass) return false;
   const header = req.headers.get("authorization") ?? "";
   if (!header.startsWith("Basic ")) return false;
   try {
-    const [u, ...rest] = atob(header.slice(6)).split(":");
-    return u === user && rest.join(":") === pass;
+    const bytes = Uint8Array.from(atob(header.slice(6).trim()), (c) => c.charCodeAt(0));
+    const decoded = new TextDecoder().decode(bytes);
+    const i = decoded.indexOf(":");
+    if (i < 0) return false;
+    return decoded.slice(0, i).trim() === user && decoded.slice(i + 1) === pass;
   } catch {
     return false;
   }
@@ -38,6 +49,17 @@ export function middleware(req: NextRequest) {
 
   if ((pathname === "/admin" || pathname.startsWith("/admin/")) && !adminEnabled()) {
     return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex" } });
+  }
+
+  if (gated && !pathname.startsWith("/api/webhooks/")) {
+    const { user, pass } = stagingCreds();
+    if (!user || !pass) {
+      // Still locked, but say why instead of asking for a password that can never work
+      return new NextResponse(
+        "This test site is locked, but its login isn't set up yet: add STAGING_BASIC_AUTH_USER and STAGING_BASIC_AUTH_PASSWORD in your hosting settings, then redeploy.",
+        { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } },
+      );
+    }
   }
 
   if (gated && !pathname.startsWith("/api/webhooks/") && !basicAuthOk(req)) {
