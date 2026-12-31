@@ -255,11 +255,11 @@ export async function submitReview(ctx: ReviewContext, input: ReviewInput): Prom
   return outcome;
 }
 
-/** Puts a property on the map once. Uses the street address only — never the listing link. */
-export async function locateProperty(propertyId: string) {
+/** Puts a property on the map once (retry: also try again if an earlier lookup found nothing). Uses the street address only — never the listing link. */
+export async function locateProperty(propertyId: string, opts: { retry?: boolean } = {}) {
   const db = getDb();
-  const p = await db.property.findUnique({ where: { id: propertyId }, select: { streetAddress: true, city: true, state: true, postalCode: true, geocodedAt: true } });
-  if (!p || p.geocodedAt) return;
+  const p = await db.property.findUnique({ where: { id: propertyId }, select: { streetAddress: true, city: true, state: true, postalCode: true, geocodedAt: true, latitude: true } });
+  if (!p || p.latitude !== null || (p.geocodedAt && !opts.retry)) return;
   const pt = await geocoder().locate({ street: p.streetAddress, city: p.city, state: p.state, postalCode: p.postalCode || null });
   await db.property.update({ where: { id: propertyId }, data: { latitude: pt?.latitude ?? null, longitude: pt?.longitude ?? null, geocodedAt: new Date() } });
 }

@@ -36,3 +36,5 @@
 /* Map pins: Leaflet's default white square behind div icons */
 .relr-pin { background: transparent; border: 0; }
 .leaflet-container { font-family: inherit; }
+/* Soften OpenStreetMap's colors so the pins and review card stand out */
+.relr-tiles { filter: saturate(0.35) brightness(1.04) contrast(0.95); }

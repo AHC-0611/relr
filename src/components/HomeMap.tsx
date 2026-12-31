@@ -48,9 +48,10 @@ export function HomeMap({ items }: { items: MapItem[] }) {
       L.current = leaflet;
       const m = leaflet.map(el.current, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
       leaflet
-        .tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        .tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          className: "relr-tiles",
         })
         .addTo(m);
       if (items.length) {

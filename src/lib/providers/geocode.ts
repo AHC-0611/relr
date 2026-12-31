@@ -12,8 +12,32 @@ export interface Geocoder {
   locate(a: { street: string; city: string; state: string; postalCode?: string | null }): Promise<GeoPoint | null>;
 }
 
+/** Town-center fallback when the exact street isn't found (OpenStreetMap Nominatim; light use only, 1 request/second). */
+async function townCenter(a: { street: string; city: string; state: string }): Promise<GeoPoint | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&city=${encodeURIComponent(a.city)}&state=${encodeURIComponent(a.state)}`;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(url, { signal: ctrl.signal, cache: "no-store", headers: { Accept: "application/json", "User-Agent": "RELR home reviews (map pins)" } });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    const j = (await res.json()) as { lat: string; lon: string }[];
+    if (!j[0]) return null;
+    // Spread homes in the same town a little so their pins don't sit exactly on top of each other
+    let h = 0;
+    for (const ch of a.street.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return { latitude: Number(j[0].lat) + ((h % 200) - 100) / 20000, longitude: Number(j[0].lon) + (((h >>> 8) % 200) - 100) / 15000 };
+  } catch {
+    return null;
+  }
+}
+
 export class CensusGeocoder implements Geocoder {
   async locate(a: { street: string; city: string; state: string; postalCode?: string | null }) {
+    return (await this.exact(a)) ?? (await townCenter(a));
+  }
+
+  private async exact(a: { street: string; city: string; state: string; postalCode?: string | null }) {
     const line = `${a.street}, ${a.city}, ${a.state}${a.postalCode ? ` ${a.postalCode}` : ""}`;
     const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=json&address=${encodeURIComponent(line)}`;
     try {
