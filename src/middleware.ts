@@ -43,6 +43,28 @@ function basicAuthOk(req: NextRequest) {
   }
 }
 
+/**
+ * Writes one line to the hosting logs when someone sends a test-site login that doesn't match, to help fix setup
+ * mistakes. Logs only lengths and which part matched — never the username or password themselves.
+ */
+function logFailedLogin(req: NextRequest) {
+  const header = req.headers.get("authorization") ?? "";
+  if (!header.startsWith("Basic ")) return; // first visit: the browser hasn't sent a login yet
+  const { user, pass } = stagingCreds();
+  let u = "", p = "";
+  try {
+    const d = new TextDecoder().decode(Uint8Array.from(atob(header.slice(6).trim()), (c) => c.charCodeAt(0)));
+    const i = d.indexOf(":");
+    u = i >= 0 ? d.slice(0, i).trim() : d;
+    p = i >= 0 ? d.slice(i + 1) : "";
+  } catch {}
+  console.warn(
+    `[test-site lock] login rejected: env=${process.env.VERCEL_ENV ?? process.env.NODE_ENV} ` +
+      `usernameSetting=${user.length} chars, passwordSetting=${pass.length} chars; ` +
+      `sent username ${u.length} chars (${u === user ? "matches" : "no match"}), password ${p.length} chars (${p === pass ? "matches" : "no match"})`,
+  );
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const gated = !launchEnabled();
@@ -63,6 +85,7 @@ export function middleware(req: NextRequest) {
   }
 
   if (gated && !pathname.startsWith("/api/webhooks/") && !basicAuthOk(req)) {
+    logFailedLogin(req);
     return new NextResponse("Staging site — authentication required.", {
       status: 401,
       headers: { "WWW-Authenticate": 'Basic realm="staging", charset="UTF-8"', "X-Robots-Tag": "noindex, nofollow" },
