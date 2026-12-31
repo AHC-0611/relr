@@ -37,7 +37,8 @@ function basicAuthOk(req: NextRequest) {
     const decoded = new TextDecoder().decode(bytes);
     const i = decoded.indexOf(":");
     if (i < 0) return false;
-    return decoded.slice(0, i).trim() === user && decoded.slice(i + 1) === pass;
+    // Username ignores case (phones often capitalize the first letter); the password stays exact
+    return decoded.slice(0, i).trim().toLowerCase() === user.toLowerCase() && decoded.slice(i + 1).trim() === pass;
   } catch {
     return false;
   }
@@ -61,7 +62,7 @@ function logFailedLogin(req: NextRequest) {
   console.warn(
     `[test-site lock] login rejected: env=${process.env.VERCEL_ENV ?? process.env.NODE_ENV} ` +
       `usernameSetting=${user.length} chars, passwordSetting=${pass.length} chars; ` +
-      `sent username ${u.length} chars (${u === user ? "matches" : "no match"}), password ${p.length} chars (${p === pass ? "matches" : "no match"})`,
+      `sent username ${u.length} chars (${u.toLowerCase() === user.toLowerCase() ? "matches" : "no match"}), password ${p.length} chars (${p.trim() === pass ? "matches" : "no match"})`,
   );
 }
 
