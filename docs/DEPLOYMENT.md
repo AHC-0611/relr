@@ -24,13 +24,8 @@ In the project: **Storage → Create Database → Neon (Postgres)** → connect 
 
 Leave `ADMIN_UI_ENABLED` unset, so `/admin` stays off on Vercel.
 
-## 5. Create the tables (once, from your laptop)
-```powershell
-$env:DATABASE_URL="<the Neon URL from Vercel>"
-npm install
-npx prisma migrate deploy
-npm run db:seed        # optional sample reviews
-```
+## 5. Database tables
+Nothing to run: every Vercel build applies the migrations (`scripts/vercel-db.mjs`). Add `SEED_SAMPLE_DATA=true` to load the sample reviews (safe to leave on; it never duplicates them).
 
 ## 6. Deploy
 Vercel → **Deployments → Redeploy**. Open the `.vercel.app` address and enter the test-site password.
