@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { @apply bg-paper text-ink antialiased; }
+  body { @apply font-sans; }
+  h1, h2, h3 { @apply font-serif tracking-tight; }
+  a { @apply underline-offset-2; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brick; }
+}
+
+@layer components {
+  .card { @apply rounded-lg border border-paper-line bg-paper-card; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50; }
+  .btn-primary { @apply btn bg-brick text-white hover:bg-brick-dark; }
+  .btn-secondary { @apply btn border border-paper-line bg-white text-ink hover:bg-paper; }
+  .btn-quiet { @apply btn px-2 text-ink-soft hover:text-ink; }
+  .btn-danger { @apply btn border border-brick/40 bg-white text-brick hover:bg-brick-light; }
+  .input { @apply block w-full rounded-md border border-paper-line bg-white px-3 py-2 text-sm placeholder:text-ink-faint focus:border-brick focus:outline-none focus:ring-1 focus:ring-brick; }
+  .label { @apply mb-1 block text-sm font-semibold text-ink; }
+  .hint { @apply mt-1 text-xs text-ink-soft; }
+  .field-error { @apply mt-1 text-xs font-semibold text-brick; }
+  .pill { @apply inline-flex items-center rounded-full border border-paper-line bg-paper px-2.5 py-0.5 text-xs font-medium text-ink-soft; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.12em] text-ink-faint; }
+  .notice { @apply rounded-md border px-4 py-3 text-sm; }
+  .notice-info { @apply notice border-paper-line bg-paper text-ink-soft; }
+  .notice-ok { @apply notice border-sage/30 bg-sage-light text-sage; }
+  .notice-warn { @apply notice border-amber/30 bg-amber-light text-amber; }
+  .notice-error { @apply notice border-brick/30 bg-brick-light text-brick-dark; }
+  .table { @apply w-full text-left text-sm; }
+  .table th { @apply border-b border-paper-line px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-faint; }
+  .table td { @apply border-b border-paper-line px-3 py-2 align-top; }
+}

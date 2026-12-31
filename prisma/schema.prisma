@@ -1,0 +1,567 @@
+// RELR — Prisma schema
+// Two isolated Postgres schemas (PRD §9):
+//   private_identity — auth, verification, audited legal access (restricted DB roles in prod)
+//   public           — web application data; never holds real names, emails, phones, raw IPs or tokens
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["public", "private_identity"]
+}
+
+// ───────────────────────────── private_identity ─────────────────────────────
+
+enum AccountStatus {
+  active
+  suspended
+  banned
+  deleted
+
+  @@schema("private_identity")
+}
+
+enum StaffRole {
+  none
+  moderator
+  admin
+  legal_admin
+
+  @@schema("private_identity")
+}
+
+enum VerificationStatus {
+  pending
+  verified
+  failed
+  expired
+
+  @@schema("private_identity")
+}
+
+enum LegalReason {
+  subpoena
+  court_order
+  fraud_investigation
+
+  @@schema("private_identity")
+}
+
+model User {
+  id                     String        @id @default(uuid()) @db.Uuid
+  emailEncrypted         Bytes?        @map("email_encrypted")
+  emailHash              String?       @unique @map("email_hash")
+  phoneEncrypted         Bytes?        @map("phone_encrypted")
+  phoneHash              String?       @unique @map("phone_hash")
+  tier                   Int           @default(0)
+  accountStatus          AccountStatus @default(active) @map("account_status")
+  staffRole              StaffRole     @default(none) @map("staff_role")
+  totpSecretEncrypted    Bytes?        @map("totp_secret_encrypted")
+  // Forward lookup user -> reviewer for the signed-in user, encrypted at the app layer.
+  // Reverse lookup (pseudonym -> person) only via pseudonym_links under legal_admin.
+  reviewerIdEncrypted    Bytes?        @map("reviewer_id_encrypted")
+  // Onboarding choices captured before Tier 2 passes
+  onboardingMarketCity   String?       @map("onboarding_market_city")
+  onboardingMarketState  String?       @map("onboarding_market_state") @db.Char(2)
+  onboardingBudgetBand   String?       @map("onboarding_budget_band")
+  onboardingRole         String?       @map("onboarding_role")
+  attestationVersion     String?       @map("attestation_version")
+  attestedAt             DateTime?     @map("attested_at")
+  biometricConsentAt     DateTime?     @map("biometric_consent_at")
+  emailVerifiedAt        DateTime?     @map("email_verified_at")
+  createdAt              DateTime      @default(now()) @map("created_at")
+  updatedAt              DateTime      @updatedAt @map("updated_at")
+
+  verifications   Verification[]
+  sessions        Session[]
+  pseudonymLinks  PseudonymLink[]
+  oauthAccounts   OAuthAccount[]
+
+  @@map("users")
+  @@schema("private_identity")
+}
+
+/// Social logins (Google, Facebook, X) linked to an account. One provider identity = one account.
+model OAuthAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  provider          String // google | facebook | x
+  providerAccountId String   @map("provider_account_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+  @@schema("private_identity")
+}
+
+/// $1 verification payments (Stripe). dedupe_token = HMAC(card fingerprint): one verified account per card.
+model Verification {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @map("user_id") @db.Uuid
+  provider      String
+  providerRefId String             @unique @map("provider_ref_id")
+  dedupeToken   String?            @unique @map("dedupe_token")
+  status        VerificationStatus @default(pending)
+  verifiedAt    DateTime?          @map("verified_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("verifications")
+  @@schema("private_identity")
+}
+
+/// Dedupe tokens of permanently banned people; checked at IDV so a ban survives re-signup.
+model BannedIdentity {
+  dedupeToken String   @id @map("dedupe_token")
+  reason      String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("banned_identities")
+  @@schema("private_identity")
+}
+
+model PseudonymLink {
+  userId           String   @map("user_id") @db.Uuid
+  publicReviewerId String   @unique @map("public_reviewer_id") @db.Uuid // matches public.reviewers.id; no cross-schema FK
+  linkedAt         DateTime @default(now()) @map("linked_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([userId, publicReviewerId])
+  @@map("pseudonym_links")
+  @@schema("private_identity")
+}
+
+model SubmissionAudit {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  reviewId           String   @map("review_id") @db.Uuid
+  ipHash             String?  @map("ip_hash")
+  userAgentHash      String?  @map("user_agent_hash")
+  attestationVersion String   @map("attestation_version")
+  attestedAt         DateTime @default(now()) @map("attested_at")
+
+  @@index([userId])
+  @@map("submission_audit")
+  @@schema("private_identity")
+}
+
+model LegalAccessLog {
+  id                     String      @id @default(uuid()) @db.Uuid
+  adminUserId            String      @map("admin_user_id") @db.Uuid
+  targetPublicReviewerId String      @map("target_public_reviewer_id") @db.Uuid
+  reasonCode             LegalReason @map("reason_code")
+  ticketRef              String      @map("ticket_ref")
+  accessedAt             DateTime    @default(now()) @map("accessed_at")
+
+  @@map("legal_access_log")
+  @@schema("private_identity")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  mfaPassed Boolean  @default(false) @map("mfa_passed")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+  @@schema("private_identity")
+}
+
+model MagicLinkToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  emailHash String    @map("email_hash")
+  // Encrypted so the account can be created on first sign-in without keeping plaintext
+  emailEncrypted Bytes @map("email_encrypted")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("magic_link_tokens")
+  @@schema("private_identity")
+}
+
+model PhoneOtp {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  phoneHash      String    @map("phone_hash")
+  phoneEncrypted Bytes     @map("phone_encrypted")
+  codeHash       String    @map("code_hash")
+  attempts       Int       @default(0)
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("phone_otps")
+  @@schema("private_identity")
+}
+
+// ───────────────────────────────── public ─────────────────────────────────
+
+enum DisclosureRole {
+  consumer_buyer
+  disclosed_agent
+  disclosed_investor
+  disclosed_neighbor
+
+  @@schema("public")
+}
+
+enum MarketStatus {
+  active
+  off_market
+
+  @@schema("public")
+}
+
+enum LinkStatus {
+  active
+  inactive
+  blocked
+
+  @@schema("public")
+}
+
+enum VisitType {
+  in_person
+  online_only
+
+  @@schema("public")
+}
+
+enum ReviewStatus {
+  pending_moderation
+  published
+  rejected
+  removed
+  retracted
+
+  @@schema("public")
+}
+
+enum ScreenResult {
+  pass
+  flag_for_review
+  auto_reject
+
+  @@schema("public")
+}
+
+enum ResponderRole {
+  owner
+  listing_agent
+
+  @@schema("public")
+}
+
+enum ResponseStatus {
+  pending_moderation
+  published
+  rejected
+
+  @@schema("public")
+}
+
+enum ReportTarget {
+  review
+  property_link
+  owner_response
+  property
+
+  @@schema("public")
+}
+
+enum ReporterType {
+  visitor
+  reviewer
+  owner_agent
+
+  @@schema("public")
+}
+
+enum ReportStatus {
+  open
+  resolved_upheld
+  resolved_removed
+
+  @@schema("public")
+}
+
+enum ModerationAction {
+  approve
+  reject
+  remove
+  request_edit
+  dismiss_report
+  suspend_user
+  ban_user
+  strike
+  clear_brigading
+  mark_inactive
+  mark_off_market
+  grant_appeal
+  deny_appeal
+  approve_response
+  reject_response
+
+  @@schema("public")
+}
+
+enum ReviewerStatus {
+  active
+  cooldown
+  suspended
+  banned
+  deleted
+
+  @@schema("public")
+}
+
+model Reviewer {
+  id                  String         @id @default(uuid()) @db.Uuid
+  pseudonymDisplay    String         @unique @map("pseudonym_display")
+  pseudonymSlug       String         @unique @map("pseudonym_slug")
+  pseudonymRegion     String         @map("pseudonym_region") // city, or "{County} County" for towns < 15,000
+  marketCity          String         @map("market_city")
+  marketState         String         @map("market_state") @db.Char(2)
+  budgetBand          String         @map("budget_band")
+  sequenceNum         Int            @map("sequence_num")
+  disclosureRole      DisclosureRole @map("disclosure_role")
+  approvedReviewCount Int            @default(0) @map("approved_review_count")
+  isVerified          Boolean        @default(false) @map("is_verified") // paid $1 verification
+  verifiedAt          DateTime?      @map("verified_at")
+  isGraduated         Boolean        @default(false) @map("is_graduated")
+  status              ReviewerStatus @default(active)
+  cooldownUntil       DateTime?      @map("cooldown_until")
+  marketChangedAt     DateTime?      @map("market_changed_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+
+  reviews       Review[]
+  links         PropertyLink[]
+  strikes       ReviewerStrike[]
+  history       PseudonymHistory[]
+  linkFlags     LinkFlag[]
+
+  @@index([marketState, marketCity, budgetBand])
+  @@map("reviewers")
+  @@schema("public")
+}
+
+/// Prior handles after a market/budget change; old slugs 301 to the current profile.
+model PseudonymHistory {
+  id               String   @id @default(uuid()) @db.Uuid
+  reviewerId       String   @map("reviewer_id") @db.Uuid
+  pseudonymDisplay String   @unique @map("pseudonym_display")
+  pseudonymSlug    String   @unique @map("pseudonym_slug")
+  retiredAt        DateTime @default(now()) @map("retired_at")
+
+  reviewer Reviewer @relation(fields: [reviewerId], references: [id])
+
+  @@map("pseudonym_history")
+  @@schema("public")
+}
+
+/// Monotonic, never-reused #{n} per (region, state, budget band)
+model PseudonymCounter {
+  region     String
+  state      String @db.Char(2)
+  budgetBand String @map("budget_band")
+  lastNum    Int    @default(0) @map("last_num")
+
+  @@id([region, state, budgetBand])
+  @@map("pseudonym_counters")
+  @@schema("public")
+}
+
+model ReviewerStrike {
+  id         String   @id @default(uuid()) @db.Uuid
+  reviewerId String   @map("reviewer_id") @db.Uuid
+  reviewId   String?  @map("review_id") @db.Uuid
+  reasonCode String   @map("reason_code")
+  severe     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  reviewer Reviewer @relation(fields: [reviewerId], references: [id])
+
+  @@index([reviewerId, createdAt])
+  @@map("reviewer_strikes")
+  @@schema("public")
+}
+
+model Property {
+  id                   String       @id @default(uuid()) @db.Uuid
+  canonicalAddressKey  String       @unique @map("canonical_address_key")
+  streetAddress        String       @map("street_address")
+  unit                 String?
+  city                 String
+  county               String?
+  state                String       @db.Char(2)
+  postalCode           String       @map("postal_code")
+  slug                 String
+  citySlug             String       @map("city_slug")
+  marketStatus         MarketStatus @default(active) @map("market_status")
+  publishedReviewCount Int          @default(0) @map("published_review_count")
+  medianPriceOpinion   Int?         @map("median_price_opinion")
+  inPersonCount        Int          @default(0) @map("in_person_count")
+  topTags              String[]     @default([]) @map("top_tags")
+  soldFlagCount        Int          @default(0) @map("sold_flag_count")
+  brigadingHold        Boolean      @default(false) @map("brigading_hold")
+  brigadingSince       DateTime?    @map("brigading_since")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  links          PropertyLink[]
+  reviews        Review[]
+  ownerResponses OwnerResponse[]
+  linkFlags      LinkFlag[]
+
+  @@unique([state, citySlug, slug])
+  @@index([state, citySlug])
+  @@map("properties")
+  @@schema("public")
+}
+
+model PropertyLink {
+  id                    String     @id @default(uuid()) @db.Uuid
+  propertyId            String     @map("property_id") @db.Uuid
+  normalizedUrl         String     @map("normalized_url")
+  sourceDomain          String     @map("source_domain")
+  submittedByReviewerId String     @map("submitted_by_reviewer_id") @db.Uuid
+  status                LinkStatus @default(active)
+  brokenFlagCount       Int        @default(0) @map("broken_flag_count")
+  createdAt             DateTime   @default(now()) @map("created_at")
+
+  property    Property @relation(fields: [propertyId], references: [id])
+  submittedBy Reviewer @relation(fields: [submittedByReviewerId], references: [id])
+  flags       LinkFlag[]
+
+  @@unique([propertyId, normalizedUrl])
+  @@map("property_links")
+  @@schema("public")
+}
+
+/// One flag per (reviewer, target, kind); two verified flags mark a link inactive / a property off_market.
+model LinkFlag {
+  id         String   @id @default(uuid()) @db.Uuid
+  reviewerId String   @map("reviewer_id") @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  linkId     String?  @map("link_id") @db.Uuid
+  kind       String // dead_link | sold
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  reviewer Reviewer      @relation(fields: [reviewerId], references: [id])
+  property Property      @relation(fields: [propertyId], references: [id])
+  link     PropertyLink? @relation(fields: [linkId], references: [id])
+
+  @@unique([reviewerId, propertyId, linkId, kind])
+  @@map("link_flags")
+  @@schema("public")
+}
+
+model Review {
+  id                         String       @id @default(uuid()) @db.Uuid
+  propertyId                 String       @map("property_id") @db.Uuid
+  reviewerId                 String       @map("reviewer_id") @db.Uuid
+  pseudonymAtSubmission      String       @map("pseudonym_at_submission")
+  visitType                  VisitType    @map("visit_type")
+  priceOpinionUsd            Int          @map("price_opinion_usd")
+  userReportedAskingPriceUsd Int?         @map("user_reported_asking_price_usd")
+  askingPriceReportedOn      DateTime?    @map("asking_price_reported_on")
+  tags                       String[]
+  commentary                 String
+  status                     ReviewStatus @default(pending_moderation)
+  autoScreenResult           ScreenResult @map("auto_screen_result")
+  autoScreenReasons          String[]     @default([]) @map("auto_screen_reasons")
+  holdReasons                String[]     @default([]) @map("hold_reasons")
+  moderatorNote              String?      @map("moderator_note") // shown to the author only
+  lastEditedAt               DateTime?    @map("last_edited_at")
+  publishedAt                DateTime?    @map("published_at")
+  createdAt                  DateTime     @default(now()) @map("created_at")
+  updatedAt                  DateTime     @updatedAt @map("updated_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+  reviewer Reviewer @relation(fields: [reviewerId], references: [id])
+  appeal   Appeal?
+
+  @@index([propertyId, status])
+  @@index([reviewerId, createdAt])
+  @@index([status, createdAt])
+  @@map("reviews")
+  @@schema("public")
+}
+
+model Appeal {
+  id         String    @id @default(uuid()) @db.Uuid
+  reviewId   String    @unique @map("review_id") @db.Uuid
+  body       String
+  status     String    @default("open") // open | granted | denied
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  review Review @relation(fields: [reviewId], references: [id])
+
+  @@map("appeals")
+  @@schema("public")
+}
+
+model OwnerResponse {
+  id            String         @id @default(uuid()) @db.Uuid
+  propertyId    String         @map("property_id") @db.Uuid
+  responderRole ResponderRole  @map("responder_role")
+  body          String         @db.VarChar(800)
+  status        ResponseStatus @default(pending_moderation)
+  publishedAt   DateTime?      @map("published_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId, status])
+  @@map("owner_responses")
+  @@schema("public")
+}
+
+model ReportOrDispute {
+  id           String       @id @default(uuid()) @db.Uuid
+  targetType   ReportTarget @map("target_type")
+  targetId     String       @map("target_id") @db.Uuid
+  reporterType ReporterType @map("reporter_type")
+  reasonCode   String       @map("reason_code")
+  details      String
+  priority     String       @default("standard") // standard | legal (12h SLA)
+  status       ReportStatus @default(open)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  resolvedAt   DateTime?    @map("resolved_at")
+
+  @@index([status, priority, createdAt])
+  @@map("reports_and_disputes")
+  @@schema("public")
+}
+
+model ModerationEvent {
+  id          String           @id @default(uuid()) @db.Uuid
+  targetType  String           @map("target_type")
+  targetId    String           @map("target_id") @db.Uuid
+  moderatorId String?          @map("moderator_id") @db.Uuid // null = system
+  action      ModerationAction
+  reasonCode  String?          @map("reason_code")
+  notes       String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@index([targetType, targetId])
+  @@map("moderation_events")
+  @@schema("public")
+}
