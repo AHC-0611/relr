@@ -2,7 +2,7 @@
 
 People paste a link to any listing (Zillow, Realtor.com, Trulia, Redfin, Homes.com…), confirm the address, and review the home: what they'd pay, how they saw it, a few tags and their opinion. Every address gets one SEO-friendly page, like `/p/ny/massapequa/123-main-st`, that collects the reviews and links out to every listing site. Built from [`docs/PRD.md`](docs/PRD.md), adjusted for the beta (see "Beta changes" below).
 
-**Domain for launch:** realestatelistingreviews.com. The test site runs on its free `*.vercel.app` address, password-protected and hidden from search engines.
+**Domain for launch:** realestatelistingreviews.com. The test site runs on its free `*.vercel.app` address, hidden from search engines.
 
 ## Accounts
 
@@ -24,7 +24,7 @@ npm run gen:secrets -- --write     # fills in the encryption keys
 # edit .env → DATABASE_URL
 npm run db:migrate
 npm run db:seed                    # optional sample reviews (no admin accounts)
-npm run dev                        # http://localhost:3000  (user staging / pass change-me)
+npm run dev                        # http://localhost:3000
 ```
 
 ## Admin: only on your computer

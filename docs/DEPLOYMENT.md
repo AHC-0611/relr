@@ -1,6 +1,6 @@
 # Putting RELR online as a test site
 
-The test site lives on Vercel's free `https://<project>.vercel.app` address, behind a username and password, hidden from search engines. Your real domain (realestatelistingreviews.com) isn't touched until launch.
+The test site lives on Vercel's free `https://<project>.vercel.app` address, hidden from search engines (no password). Your real domain (realestatelistingreviews.com) isn't touched until launch.
 
 ## 1. GitHub
 Push this folder to a GitHub repo (for example `relr`).
@@ -17,7 +17,6 @@ In the project: **Storage → Create Database → Neon (Postgres)** → connect 
 | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | `https://<project>.vercel.app` (shown after the first deploy; update and redeploy) |
 | `PUBLIC_LAUNCH_ENABLED` | `false` |
-| `STAGING_BASIC_AUTH_USER` / `STAGING_BASIC_AUTH_PASSWORD` | the test-site username and a strong password |
 | `MOCK_PROVIDERS` | `true` (test login and $1 screens until real keys are added) |
 | `DEV_SHOW_MAGIC_LINKS` | `true` (email links show on screen until Resend is set up) |
 | `PII_ENCRYPTION_KEY`, `HASH_PEPPER`, `OPERATOR_SALT` | from `npm run gen:secrets` — save them somewhere safe |
@@ -28,7 +27,7 @@ Leave `ADMIN_UI_ENABLED` unset, so `/admin` stays off on Vercel.
 Nothing to run: every Vercel build applies the migrations (`scripts/vercel-db.mjs`). Add `SEED_SAMPLE_DATA=true` to load the sample reviews (safe to leave on; it never duplicates them).
 
 ## 6. Deploy
-Vercel → **Deployments → Redeploy**. Open the `.vercel.app` address and enter the test-site password.
+Vercel → **Deployments → Redeploy**. Open the `.vercel.app` address.
 
 ## Turning on the real services (any time, no code changes)
 

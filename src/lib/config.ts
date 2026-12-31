@@ -30,7 +30,7 @@ export const config = {
     return bool("MOCK_PROVIDERS", !isProduction);
   },
   get devShowMagicLinks() {
-    // Shown on screen in local dev, or on a basic-auth test site that still uses mock providers
+    // Shown on screen in local dev, or on a test site that still uses mock providers
     return bool("DEV_SHOW_MAGIC_LINKS", false) && (!isProduction || this.mockProviders);
   },
   get requireStaffMfa() {

@@ -12,7 +12,7 @@ Status: ✅ built and tested · 🟡 built, needs counsel/vendor input · ⏭ la
 | 2 | Mocked providers behind interfaces, dev toggles for pass/fail/duplicate/flagged | ✅ | `src/lib/providers/*`, `/verify/mock-idv`, `/admin/dev` |
 | 3 | Zero MLS data, zero scraping, no fetched photos/OG/specs | ✅ | no fetcher exists; `tests/integration` asserts zero outbound HTTP |
 | 4 | `private_identity` schema isolated from `public` | ✅ | `prisma/schema.prisma`, `prisma/sql/roles.sql`, `src/lib/public-data.ts` |
-| 5 | `PUBLIC_LAUNCH_ENABLED=false` staging gate (basic auth) | ✅ | `src/middleware.ts`, `src/app/robots.ts` |
+| 5 | `PUBLIC_LAUNCH_ENABLED=false` keeps search engines out (beta: no password lock, by request) | ✅ | `src/middleware.ts`, `src/app/robots.ts` |
 | 6 | Next.js App Router, Tailwind, Postgres/Prisma multi-schema, Redis-backed limiter interface, magic link + HttpOnly cookies | ✅ | Prisma 7 + `pg` adapter; `src/lib/ratelimit.ts` (memory / Upstash) |
 
 ## Functional requirements

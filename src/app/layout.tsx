@@ -19,7 +19,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en">
       <body className="min-h-screen">
         {!config.publicLaunchEnabled && (
-          <div className="bg-ink px-4 py-1.5 text-center text-xs text-white">Test site — password-protected and hidden from search engines.</div>
+          <div className="bg-ink px-4 py-1.5 text-center text-xs text-white">Test site — hidden from search engines. Sign-ins and the $1 payment are test versions.</div>
         )}
         <header className="border-b border-paper-line bg-white">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
