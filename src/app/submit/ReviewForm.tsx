@@ -1,5 +1,6 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
+import { parseAddressFromListingUrl } from "@/lib/listing-address";
 import { editReviewAction, submitReviewAction } from "@/server/actions/reviews";
 import type { FormState } from "@/server/actions/state";
 
@@ -35,6 +36,14 @@ export function ReviewForm(props: ReviewFormProps) {
   const d = props.defaults;
   const [text, setText] = useState(d.commentary ?? "");
   const [tags, setTags] = useState<string[]>(d.tags ?? []);
+  const [url, setUrl] = useState(d.listingUrl ?? "");
+  const [editing, setEditing] = useState(!!state.fieldErrors?.address);
+  const found = useMemo(() => parseAddressFromListingUrl(url), [url]);
+  // A prefilled address (reviewing a home from its page) wins over what the link says
+  const prefilled = d.street ? { street: d.street, unit: d.unit ?? null, city: d.city ?? "", state: d.state ?? "", postalCode: d.postalCode ?? null } : null;
+  const addr = prefilled ?? found;
+  // Address fields only appear when the link has no address, the person taps Change, or the server asks for them
+  const showFields = editing || (!!url.trim() && !addr) || !!state.fieldErrors?.address;
   const toggle = (t: string) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : cur.length >= 4 ? cur : [...cur, t]));
 
   return (
@@ -47,38 +56,60 @@ export function ReviewForm(props: ReviewFormProps) {
           <legend className="px-1 text-lg font-bold">1. The listing</legend>
           <div>
             <label className="label" htmlFor="listingUrl">Public listing link</label>
-            <input id="listingUrl" name="listingUrl" type="url" required defaultValue={d.listingUrl} className="input" placeholder="https://…" />
-            <p className="hint">Any public listing site. We don't visit or copy the page — we just link to it.</p>
+            <input id="listingUrl" name="listingUrl" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} className="input" placeholder="https://www.zillow.com/homedetails/…" />
+            <p className="hint">Zillow, Realtor.com, Trulia, Redfin, Homes.com or any public listing site. We read the address from the link itself — we never visit or copy the page.</p>
             <Err s={state} k="listingUrl" />
           </div>
-          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-            <div>
-              <label className="label" htmlFor="street">Street address</label>
-              <input id="street" name="street" required defaultValue={d.street} className="input" placeholder="123 Main St" autoComplete="off" />
+
+          {addr && !showFields && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-sage/30 bg-sage-light px-4 py-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-sage">Address from the link</p>
+                <p className="font-semibold text-ink">
+                  {addr.street}{addr.unit ? `, ${addr.unit}` : ""}, {addr.city}, {addr.state}{addr.postalCode ? ` ${addr.postalCode}` : ""}
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditing(true)} className="btn-quiet text-sm underline">Change</button>
+              <input type="hidden" name="street" value={addr.street} />
+              <input type="hidden" name="unit" value={addr.unit ?? ""} />
+              <input type="hidden" name="city" value={addr.city} />
+              <input type="hidden" name="state" value={addr.state} />
+              <input type="hidden" name="postalCode" value={addr.postalCode ?? ""} />
             </div>
-            <div>
-              <label className="label" htmlFor="unit">Unit (optional)</label>
-              <input id="unit" name="unit" defaultValue={d.unit} className="input" placeholder="Apt 2B" />
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
-            <div>
-              <label className="label" htmlFor="city">City / town</label>
-              <input id="city" name="city" required defaultValue={d.city} className="input" list="cities" />
-              <datalist id="cities">{props.cities.map((c) => <option key={c} value={c} />)}</datalist>
-            </div>
-            <div>
-              <label className="label" htmlFor="state">State</label>
-              <select id="state" name="state" required defaultValue={d.state ?? props.states[0]} className="input">
-                {props.states.map((s) => <option key={s}>{s}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label" htmlFor="postalCode">ZIP</label>
-              <input id="postalCode" name="postalCode" required inputMode="numeric" maxLength={10} defaultValue={d.postalCode} className="input" />
-            </div>
-          </div>
-          <Err s={state} k="address" />
+          )}
+
+          {showFields && (
+            <>
+              {url && !addr && <p className="text-sm text-ink-soft">This link doesn't include the address, so please type it.</p>}
+              <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                <div>
+                  <label className="label" htmlFor="street">Street address</label>
+                  <input id="street" name="street" required defaultValue={addr?.street ?? d.street} className="input" placeholder="123 Main St" autoComplete="off" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="unit">Unit (optional)</label>
+                  <input id="unit" name="unit" defaultValue={addr?.unit ?? d.unit} className="input" placeholder="Apt 2B" />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
+                <div>
+                  <label className="label" htmlFor="city">City / town</label>
+                  <input id="city" name="city" required defaultValue={addr?.city ?? d.city} className="input" list="cities" />
+                  <datalist id="cities">{props.cities.map((c) => <option key={c} value={c} />)}</datalist>
+                </div>
+                <div>
+                  <label className="label" htmlFor="state">State</label>
+                  <select id="state" name="state" required defaultValue={addr?.state ?? d.state ?? props.states[0]} className="input">
+                    {props.states.map((st) => <option key={st}>{st}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="postalCode">ZIP (optional)</label>
+                  <input id="postalCode" name="postalCode" inputMode="numeric" maxLength={10} defaultValue={addr?.postalCode ?? d.postalCode} className="input" />
+                </div>
+              </div>
+            </>
+          )}
           <p className="hint">The address is the public identifier for the home page here. Links from different sites for the same address are merged.</p>
         </fieldset>
       )}

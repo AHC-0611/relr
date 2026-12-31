@@ -9,7 +9,7 @@ import { getDb } from "../src/lib/db";
 import { MOCK_DUPLICATE_CARD } from "../src/lib/payment";
 import { slugify } from "../src/lib/places";
 import { MockAddressNormalizer } from "../src/lib/providers/address";
-import { recomputePropertyStats } from "../src/lib/reviews";
+import { locateProperty, recomputePropertyStats } from "../src/lib/reviews";
 import { normalizeListingUrl } from "../src/lib/url";
 import { allocatePseudonym } from "../src/lib/verification";
 import type { DisclosureRole, VisitType } from "../src/generated/prisma/client";
@@ -52,7 +52,7 @@ async function review(reviewerId: string, addr: { street: string; city: string; 
   const link = normalizeListingUrl(url);
   if (!link.ok) throw new Error(link.error);
   const rv = await db.reviewer.findUniqueOrThrow({ where: { id: reviewerId } });
-  await db.$transaction(async (tx) => {
+  const pid = await db.$transaction(async (tx) => {
     const n = a.address;
     const property =
       (await tx.property.findUnique({ where: { canonicalAddressKey: n.canonicalKey } })) ??
@@ -62,13 +62,15 @@ async function review(reviewerId: string, addr: { street: string; city: string; 
       update: {},
       create: { propertyId: property.id, normalizedUrl: link.url, sourceDomain: link.sourceDomain, submittedByReviewerId: reviewerId },
     });
-    if (await tx.review.findFirst({ where: { propertyId: property.id, reviewerId } })) return;
+    if (await tx.review.findFirst({ where: { propertyId: property.id, reviewerId } })) return property.id;
     const when = new Date(Date.now() - r.daysAgo * 86_400_000);
     await tx.review.create({
       data: { propertyId: property.id, reviewerId, pseudonymAtSubmission: rv.pseudonymDisplay, visitType: r.visit, priceOpinionUsd: r.price, userReportedAskingPriceUsd: r.asking ?? null, askingPriceReportedOn: r.asking ? when : null, tags: r.tags, commentary: r.text, status: "published", autoScreenResult: "pass", publishedAt: when, createdAt: when },
     });
     await recomputePropertyStats(tx, property.id);
+    return property.id;
   });
+  await locateProperty(pid);
 }
 
 async function main() {

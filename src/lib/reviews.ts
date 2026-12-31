@@ -5,6 +5,8 @@ import { UserError } from "./errors";
 import { providers } from "./providers";
 import type { ScreenResult } from "./providers/moderation";
 import { normalizeListingUrl } from "./url";
+import { parseAddressFromListingUrl } from "./listing-address";
+import { geocoder } from "./providers/geocode";
 import { slugify } from "./places";
 import type { VisitType } from "@/generated/prisma/client";
 
@@ -124,7 +126,14 @@ export async function submitReview(ctx: ReviewContext, input: ReviewInput): Prom
   const link = normalizeListingUrl(input.listingUrl);
   if (!link.ok) throw new UserError(link.error, "invalid_url", { listingUrl: link.error });
 
-  const addr = await providers.address.normalize({ street: input.street, unit: input.unit, city: input.city, state: input.state, postalCode: input.postalCode });
+  // No address typed? Read it from the link itself (never by visiting it)
+  let typed = { street: input.street, unit: input.unit, city: input.city, state: input.state, postalCode: input.postalCode };
+  if (!(typed.street ?? "").trim() || !(typed.city ?? "").trim() || !(typed.state ?? "").trim()) {
+    const fromLink = parseAddressFromListingUrl(input.listingUrl);
+    if (!fromLink) throw new UserError("We couldn't read the address from that link. Type it in below.", "need_address", { address: "Enter the street address, town and state." });
+    typed = { street: fromLink.street, unit: fromLink.unit, city: fromLink.city, state: fromLink.state, postalCode: fromLink.postalCode ?? "" };
+  }
+  const addr = await providers.address.normalize(typed);
   if (!addr.ok) throw new UserError(addr.error, "invalid_address", { address: addr.error });
 
   const v = validateReviewFields(input);
@@ -242,7 +251,17 @@ export async function submitReview(ctx: ReviewContext, input: ReviewInput): Prom
       mergedOntoExisting: merged,
     } as SubmitOutcome;
   });
+  await locateProperty(outcome.propertyId);
   return outcome;
+}
+
+/** Puts a property on the map once. Uses the street address only — never the listing link. */
+export async function locateProperty(propertyId: string) {
+  const db = getDb();
+  const p = await db.property.findUnique({ where: { id: propertyId }, select: { streetAddress: true, city: true, state: true, postalCode: true, geocodedAt: true } });
+  if (!p || p.geocodedAt) return;
+  const pt = await geocoder().locate({ street: p.streetAddress, city: p.city, state: p.state, postalCode: p.postalCode || null });
+  await db.property.update({ where: { id: propertyId }, data: { latitude: pt?.latitude ?? null, longitude: pt?.longitude ?? null, geocodedAt: new Date() } });
 }
 
 /** Author edit: allowed once per 30 days; always re-enters moderation (FR-05). */

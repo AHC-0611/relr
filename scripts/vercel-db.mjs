@@ -11,3 +11,4 @@ if (!process.env.DATABASE_URL) {
 const run = (cmd) => execSync(cmd, { stdio: "inherit" });
 run("npx prisma migrate deploy");
 if (process.env.SEED_SAMPLE_DATA === "true") run("npx tsx prisma/seed.ts");
+run("npx tsx scripts/geocode-missing.ts");

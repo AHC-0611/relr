@@ -1,4 +1,5 @@
 import { ReviewCard } from "@/components/ReviewCard";
+import { HomeMap } from "@/components/HomeMap";
 import { PriceDisclaimer } from "@/components/Disclaimer";
 import { config } from "@/lib/config";
 import { addressLine } from "@/lib/format";
@@ -6,7 +7,7 @@ import { marketPlaces, slugify } from "@/lib/places";
 import { getHomeData } from "@/lib/public-data";
 
 export default async function Home() {
-  const { recent, cities } = await getHomeData();
+  const { recent, cities, map } = await getHomeData();
   const lm = config.launchMarket;
   const places = marketPlaces();
   return (
@@ -27,6 +28,8 @@ export default async function Home() {
           <p className="hint">Zillow, Realtor.com, Trulia, Redfin, Homes.com or any other listing site. We just link to the page — no photos or descriptions copied.</p>
         </form>
       </section>
+
+      <HomeMap items={map} />
 
       <section>
         <h2 className="mb-4 text-2xl font-bold">Recent reviews</h2>

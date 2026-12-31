@@ -116,6 +116,35 @@ d("integration (real Postgres)", () => {
       expect(await getDb().property.count()).toBe(1);
     });
 
+    it("reads the address from the link when none is typed, and pins the home on the map", async () => {
+      const a = await signUp({ pay: "new" });
+      await graduate(a.user.reviewerId!);
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      const r = await submitReview(
+        { userId: a.userId, reviewerId: a.user.reviewerId! },
+        reviewInput({ listingUrl: "https://www.zillow.com/homedetails/77-Bay-Dr-Massapequa-NY-11758/5_zpid/", street: "", city: "", state: "", postalCode: "" }),
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(r.propertyPath).toBe("/p/ny/massapequa/77-bay-dr");
+      const p = await getDb().property.findUniqueOrThrow({ where: { id: r.propertyId } });
+      expect(p.latitude).not.toBeNull();
+      const home = await getHomeData();
+      expect(home.map.map((m) => m.address)).toContain("77 Bay Dr, Massapequa, NY");
+    });
+
+    it("a link with no ZIP lands on the same page as one with a ZIP", async () => {
+      const a = await signUp();
+      const b = await signUp();
+      const r1 = await submitReview({ userId: a.userId, reviewerId: a.user.reviewerId! }, reviewInput({ listingUrl: "https://www.zillow.com/homedetails/9-Clocks-Blvd-Seaford-NY-11783/1_zpid/", street: "", city: "", state: "" }));
+      const r2 = await submitReview({ userId: b.userId, reviewerId: b.user.reviewerId! }, reviewInput({ listingUrl: "https://www.homes.com/property/9-clocks-blvd-seaford-ny/abc123/", street: "", city: "", state: "", postalCode: "" }));
+      expect(r2.propertyId).toBe(r1.propertyId);
+    });
+
+    it("asks for the address when the link doesn't contain one", async () => {
+      const a = await signUp();
+      await expect(submitReview({ userId: a.userId, reviewerId: a.user.reviewerId! }, reviewInput({ listingUrl: "https://www.compass.com/listing/abc/", street: "", city: "", state: "" }))).rejects.toMatchObject({ code: "need_address" });
+    });
+
     it("rejects the same link pointing at a different address", async () => {
       const a = await signUp();
       await submitReview({ userId: a.userId, reviewerId: a.user.reviewerId! }, reviewInput());

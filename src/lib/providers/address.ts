@@ -17,7 +17,7 @@ export interface NormalizedAddress {
   county: string | null;
   state: string;
   postalCode: string;
-  canonicalKey: string; // "123 main st|apt 2b|massapequa|ny|11758"
+  canonicalKey: string; // "123 main st|apt 2b|massapequa|ny"
   slug: string; // "123-main-st-apt-2b"
 }
 
@@ -85,13 +85,14 @@ export class MockAddressNormalizer implements AddressNormalizer {
     if (rawStreet.length > 120) return { ok: false, error: "That street address is too long." };
     const state = (input.state ?? "").trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(state)) return { ok: false, error: "Use the two-letter state code, like NY." };
-    const zip = (input.postalCode ?? "").trim().slice(0, 5);
-    if (!/^\d{5}$/.test(zip)) return { ok: false, error: "Enter a 5-digit ZIP code." };
+    let zip = (input.postalCode ?? "").trim().slice(0, 5);
+    if (zip && !/^\d{5}$/.test(zip)) return { ok: false, error: "Enter a 5-digit ZIP code, or leave it blank." };
 
     const place = resolvePlace(input.city ?? "", state);
     if (!place) return { ok: false, error: "Check the city and state." };
     if (!inLaunchMarket(place)) return { ok: false, error: "We're only open in our launch market right now." };
-    if (place.zips.length && !place.zips.includes(zip)) {
+    if (!zip && place.zips.length === 1) zip = place.zips[0];
+    if (zip && place.zips.length && !place.zips.includes(zip)) {
       return { ok: false, error: `That ZIP code doesn't match ${place.city}, ${place.state}.` };
     }
 
@@ -99,7 +100,8 @@ export class MockAddressNormalizer implements AddressNormalizer {
     const unitRaw = (input.unit ?? "").trim();
     const unit = unitRaw ? standardizeUnit(unitRaw) : unitFromStreet;
 
-    const canonicalKey = [street, unit ?? "", place.city, place.state, zip].map((p) => p.toLowerCase()).join("|");
+    // ZIP is left out of the key: some listing links don't include it, and street + unit + city + state is unique enough
+    const canonicalKey = [street, unit ?? "", place.city, place.state].map((p) => p.toLowerCase()).join("|");
     const slug = slugify(unit ? `${street} ${unit}` : street);
     return {
       ok: true,

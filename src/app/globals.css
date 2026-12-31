@@ -32,3 +32,7 @@
   .table th { @apply border-b border-paper-line px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-faint; }
   .table td { @apply border-b border-paper-line px-3 py-2 align-top; }
 }
+
+/* Map pins: Leaflet's default white square behind div icons */
+.relr-pin { background: transparent; border: 0; }
+.leaflet-container { font-family: inherit; }

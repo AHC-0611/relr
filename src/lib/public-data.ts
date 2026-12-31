@@ -195,8 +195,32 @@ export async function getHomeData() {
     take: 6,
     select: { ...reviewSelect, property: { select: { streetAddress: true, unit: true, city: true, state: true, slug: true, citySlug: true } } },
   });
+  const forMap = await db.review.findMany({
+    where: { status: "published", property: { latitude: { not: null }, longitude: { not: null } } },
+    orderBy: { publishedAt: "desc" },
+    take: 40,
+    select: { ...reviewSelect, property: { select: { id: true, streetAddress: true, unit: true, city: true, state: true, slug: true, citySlug: true, latitude: true, longitude: true } } },
+  });
+  // One card per home (its newest review), newest homes first
+  const seen = new Set<string>();
+  const map = forMap
+    .filter((r) => (seen.has(r.property.id) ? false : (seen.add(r.property.id), true)))
+    .slice(0, 20)
+    .map((r) => ({
+      id: r.id,
+      lat: r.property.latitude!,
+      lng: r.property.longitude!,
+      address: `${r.property.streetAddress}${r.property.unit ? `, ${r.property.unit}` : ""}, ${r.property.city}, ${r.property.state}`,
+      path: propertyPath(r.property),
+      pseudonym: r.reviewer.pseudonymDisplay,
+      verified: r.reviewer.isVerified,
+      price: `$${r.priceOpinionUsd.toLocaleString("en-US")}`,
+      visit: r.visitType === "in_person" ? "Toured in person" : "Reviewed online",
+      snippet: r.commentary.length > 180 ? r.commentary.slice(0, 177).trimEnd() + "…" : r.commentary,
+    }));
   const cities = await db.property.groupBy({ by: ["state", "citySlug", "city"], where: { publishedReviewCount: { gte: 1 } }, _count: { _all: true }, orderBy: { _count: { citySlug: "desc" } }, take: 12 });
   return {
+    map,
     recent: recent.map((r) => ({ ...toPublicReview(r), property: { ...r.property, path: propertyPath(r.property) } })),
     cities: cities.map((c) => ({ city: c.city, state: c.state, citySlug: c.citySlug, count: c._count._all })),
   };

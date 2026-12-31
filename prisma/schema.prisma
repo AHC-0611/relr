@@ -410,7 +410,10 @@ model Property {
   city                 String
   county               String?
   state                String       @db.Char(2)
-  postalCode           String       @map("postal_code")
+  postalCode           String       @map("postal_code") // "" when the listing link had no ZIP
+  latitude             Float?
+  longitude            Float?
+  geocodedAt           DateTime?    @map("geocoded_at") // set even when no match, so we don't retry forever
   slug                 String
   citySlug             String       @map("city_slug")
   marketStatus         MarketStatus @default(active) @map("market_status")
